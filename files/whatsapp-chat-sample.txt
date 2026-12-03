@@ -1,0 +1,14 @@
+MADE-UP CHAT FOR CLASS. No real people, sites or records.
+[2026-12-06 07:02] Farid Demo: Morning. Pump 2 at Site C is noisy again.
+[2026-12-06 07:05] Lina Sample: Noted. Is it still running?
+[2026-12-06 07:06] Farid Demo: Yes, but I want it checked today.
+[2026-12-06 07:11] Lina Sample: OK. I'll send a technician by 2 pm today.
+[2026-12-06 08:30] Kumar Test: Glove delivery moved from Monday to Wednesday.
+[2026-12-06 08:34] Lina Sample: Do we have enough until then?
+[2026-12-06 08:40] Kumar Test: Not sure. Someone needs to count Store 4.
+[2026-12-06 09:15] Lina Sample: Decision: Tuesday's briefing moves to 7:30 am.
+[2026-12-06 09:16] Farid Demo: OK, I'll tell the night shift before 6 pm today.
+[2026-12-06 11:50] Kumar Test: Lunch is here!
+[2026-12-06 14:20] Lina Sample: Technician checked Pump 2. It needs a new seal. Kumar, please get a price by Monday noon.
+[2026-12-06 14:22] Kumar Test: Will do.
+[2026-12-06 16:45] Farid Demo: Can we stop Pump 2 tonight? Who can approve it?
