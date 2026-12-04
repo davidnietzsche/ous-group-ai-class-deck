@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Site stores · 3D stock view</title>
+<style>
+  :root{--ink:#0a1929;--mut:#5b6b7d;--line:#dde5ee;--card:#fff;--acc:#0b5fb4;
+        --ok:#2e9d5b;--low:#f0a030;--out:#d64545;--bg:#eef3f8}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg);overflow:hidden}
+  #scene{position:fixed;inset:0}
+  .panel{position:fixed;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px rgba(10,25,41,.08)}
+  #top{top:16px;left:16px;padding:14px 16px;max-width:360px}
+  #top h1{font-size:17px;margin:0 0 2px}
+  #top p{margin:0;color:var(--mut);font-size:12.5px}
+  .tag{display:inline-block;font-size:11px;font-weight:600;letter-spacing:.02em;padding:2px 8px;border-radius:99px;background:#fff3df;color:#8a5a00;margin-top:8px}
+  #legend{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+  .chip{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 9px;font-size:12.5px;cursor:pointer;user-select:none}
+  .chip.off{opacity:.38}
+  .dot{width:10px;height:10px;border-radius:3px}
+  .chip b{font-variant-numeric:tabular-nums}
+  #stores{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px}
+  #stores button{font:inherit;font-size:12px;border:1px solid var(--line);background:#f7f9fc;border-radius:7px;padding:4px 8px;cursor:pointer;color:var(--ink)}
+  #stores button:hover,#stores button.on{border-color:var(--acc);color:var(--acc);background:#e5f0fb}
+  #info{top:16px;right:16px;width:300px;padding:16px;display:none}
+  #info.show{display:block}
+  #info .k{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+  #info h2{font-size:16px;margin:2px 0 10px}
+  #info table{width:100%;border-collapse:collapse;font-size:13px}
+  #info td{padding:5px 0;border-top:1px solid var(--line)}
+  #info td:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+  .badge{display:inline-block;padding:2px 9px;border-radius:99px;color:#fff;font-size:12px;font-weight:600}
+  .bar{height:8px;border-radius:99px;background:#edf1f6;margin:10px 0 4px;overflow:hidden}
+  .bar i{display:block;height:100%}
+  #close{position:absolute;top:10px;right:10px;border:0;background:none;font-size:18px;color:var(--mut);cursor:pointer;line-height:1}
+  #help{bottom:16px;left:16px;padding:8px 12px;font-size:12px;color:var(--mut)}
+  #tip{position:fixed;pointer-events:none;background:var(--ink);color:#fff;font-size:12px;padding:4px 8px;border-radius:6px;display:none;white-space:nowrap}
+  #nogl{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px}
+  @media (max-width:700px){#top{max-width:calc(100% - 32px)}#info{top:auto;bottom:16px;left:16px;right:16px;width:auto}#help{display:none}}
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<div id="top" class="panel">
+  <h1>Site stores · stock by shelf</h1>
+  <p>6 stores, 144 shelves. Each shelf shows its stock level. Click one to see the item.</p>
+  <span class="tag">Made-up stock for training</span>
+  <div id="legend"></div>
+  <div id="stores"></div>
+</div>
+
+<div id="info" class="panel">
+  <button id="close" aria-label="Close">&times;</button>
+  <div class="k" id="i-where"></div>
+  <h2 id="i-name"></h2>
+  <span class="badge" id="i-badge"></span>
+  <div class="bar"><i id="i-bar"></i></div>
+  <table>
+    <tr><td>Item code</td><td id="i-sku"></td></tr>
+    <tr><td>On hand</td><td id="i-qty"></td></tr>
+    <tr><td>Reorder level</td><td id="i-min"></td></tr>
+    <tr><td>Unit</td><td id="i-unit"></td></tr>
+    <tr><td>Last issued</td><td id="i-last"></td></tr>
+    <tr><td>Shelf</td><td id="i-loc"></td></tr>
+  </table>
+</div>
+
+<div id="help" class="panel">Drag to turn · scroll to zoom · right-drag to move · click a shelf for details</div>
+<div id="tip"></div>
+<div id="nogl"><div><h2>3D view could not start</h2><p>This browser has WebGL turned off. Try Chrome or Edge.</p></div></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- Made-up stock (seeded, so it is the same on every load) ---------- */
+let seed = 20261204;
+const rnd = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+const pick = a => a[Math.floor(rnd() * a.length)];
+
+const STORES = [
+  { name: 'Main Store',     code: 'MS', items: [['Hydraulic hose 1/2"','m'],['Hose fitting JIC-08','pc'],['Safety helmet','pc'],['Hi-vis vest','pc'],['Nitrile gloves','box'],['Cable ties 300mm','pack'],['Duct tape','roll'],['AA batteries','pack']] },
+  { name: 'Plant Store',    code: 'PS', items: [['Conveyor idler','pc'],['Belt splice kit','kit'],['V-belt B68','pc'],['Bearing 6310','pc'],['Pump impeller','pc'],['Mechanical seal','pc'],['Screen panel','pc'],['Grease cartridge','pc']] },
+  { name: 'Workshop Store', code: 'WS', items: [['Engine oil filter','pc'],['Air filter element','pc'],['Fuel filter','pc'],['Brake pad set','set'],['Welding rod E7018','kg'],['Grinding disc 4"','pc'],['Bolt M16 x 60','pc'],['Hydraulic oil filter','pc']] },
+  { name: 'Drill Store',    code: 'DS', items: [['Drill bit HQ','pc'],['Core tray','pc'],['Drill rod NQ','pc'],['Reaming shell','pc'],['Drilling mud','bag'],['Core lifter','pc'],['Water swivel','pc'],['Casing shoe','pc']] },
+  { name: 'Electrical Store', code: 'ES', items: [['Cable 4mm2','m'],['Circuit breaker 32A','pc'],['LED floodlight','pc'],['Contactor 40A','pc'],['Cable gland M25','pc'],['Junction box','pc'],['Fuse 63A','pc'],['Isolator switch','pc']] },
+  { name: 'Camp Store',     code: 'CS', items: [['Bottled water 24pk','case'],['Toilet roll','pack'],['Bed linen set','set'],['Cleaning liquid 5L','can'],['Rice 25kg','bag'],['Light bulb E27','pc'],['First aid kit','kit'],['Mosquito coil','box']] },
+];
+
+const AISLES = 2, BAYS = 4, LEVELS = 3;          // 2 racks x 4 bays x 3 levels = 24 shelves per store
+const STATUS = {
+  ok:  { label: 'OK',  color: 0x2e9d5b, css: 'var(--ok)'  },
+  low: { label: 'Low', color: 0xf0a030, css: 'var(--low)' },
+  out: { label: 'Out', color: 0xd64545, css: 'var(--out)' },
+};
+
+const shelves = [];
+STORES.forEach((store, si) => {
+  let n = 0;
+  for (let a = 0; a < AISLES; a++) for (let b = 0; b < BAYS; b++) for (let l = 0; l < LEVELS; l++) {
+    const [name, unit] = pick(store.items);
+    const min = 10 + Math.floor(rnd() * 40);
+    const r = rnd();
+    const qty = r < 0.12 ? 0 : r < 0.32 ? 1 + Math.floor(rnd() * (min - 1)) : min + Math.floor(rnd() * min * 2);
+    const status = qty === 0 ? 'out' : qty < min ? 'low' : 'ok';
+    const daysAgo = 1 + Math.floor(rnd() * 45);
+    const d = new Date(2026, 11, 4 - daysAgo);
+    shelves.push({
+      si, a, b, l, name, unit, min, qty, status,
+      sku: `${store.code}-${String(1000 + (++n) * 7 + Math.floor(rnd() * 6)).padStart(4, '0')}`,
+      last: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+      loc: `Rack ${'AB'[a]} · Bay ${b + 1} · Level ${l + 1}`,
+    });
+  }
+});
+
+/* ---------- Scene ---------- */
+const host = document.getElementById('scene');
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ antialias: true }); }
+catch (e) { document.getElementById('nogl').style.display = 'grid'; throw e; }
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+host.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xeef3f8);
+scene.fog = new THREE.Fog(0xeef3f8, 90, 170);
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 500);
+const HOME = { pos: new THREE.Vector3(38, 46, 62), target: new THREE.Vector3(0, 0, 0) };
+camera.position.copy(HOME.pos);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(HOME.target);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.47;
+controls.minDistance = 8;
+controls.maxDistance = 150;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c4d2, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(30, 60, 25);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, far: 160 });
+scene.add(sun);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0xdfe6ee, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+function label(text, sub, w = 512, h = 128) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = '#0a1929'; g.font = '600 52px system-ui,sans-serif'; g.textAlign = 'center';
+  g.fillText(text, w / 2, sub ? 58 : 82);
+  if (sub) { g.fillStyle = '#5b6b7d'; g.font = '36px system-ui,sans-serif'; g.fillText(sub, w / 2, 106); }
+  const tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
+  s.scale.set(w / 40, h / 40, 1);
+  return s;
+}
+
+/* Layout: 3 columns x 2 rows of stores */
+const STORE_W = 22, STORE_D = 16, GAP_X = 8, GAP_Z = 10;
+const storeCenter = si => new THREE.Vector3(
+  ((si % 3) - 1) * (STORE_W + GAP_X), 0, (Math.floor(si / 3) - 0.5) * (STORE_D + GAP_Z));
+
+const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b4a5c, roughness: 0.6, metalness: 0.3 });
+const boxGeo = new THREE.BoxGeometry(3.1, 1.25, 1.9);
+const pickables = [];
+const SHELF_H = 1.7, BAY_W = 3.6;
+
+STORES.forEach((store, si) => {
+  const c = storeCenter(si);
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(STORE_W, 0.3, STORE_D), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }));
+  slab.position.set(c.x, 0.15, c.z); slab.receiveShadow = true; scene.add(slab);
+  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(slab.geometry), new THREE.LineBasicMaterial({ color: 0xc9d4e0 }));
+  edge.position.copy(slab.position); scene.add(edge);
+
+  const own = shelves.filter(s => s.si === si);
+  const counts = { ok: 0, low: 0, out: 0 }; own.forEach(s => counts[s.status]++);
+  const tag = label(store.name, `${counts.low} low · ${counts.out} out`);
+  tag.position.set(c.x, SHELF_H * LEVELS + 3.4, c.z); scene.add(tag);
+  store.center = c;
+
+  for (let a = 0; a < AISLES; a++) {
+    const rz = c.z + (a === 0 ? -3.2 : 3.2);
+    const rackLen = BAYS * BAY_W;
+    // uprights + shelf boards
+    for (let b = 0; b <= BAYS; b++) {
+      const x = c.x - rackLen / 2 + b * BAY_W;
+      for (const dz of [-1.1, 1.1]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, SHELF_H * LEVELS + 0.4, 0.14), frameMat);
+        post.position.set(x, 0.3 + (SHELF_H * LEVELS + 0.4) / 2, rz + dz); post.castShadow = true; scene.add(post);
+      }
+    }
+    for (let l = 0; l < LEVELS; l++) {
+      const board = new THREE.Mesh(new THREE.BoxGeometry(rackLen, 0.1, 2.3), frameMat);
+      board.position.set(c.x, 0.35 + l * SHELF_H, rz); board.castShadow = board.receiveShadow = true; scene.add(board);
+    }
+    // stock boxes = one clickable shelf each
+    for (let b = 0; b < BAYS; b++) for (let l = 0; l < LEVELS; l++) {
+      const s = own.find(o => o.a === a && o.b === b && o.l === l);
+      const mat = new THREE.MeshStandardMaterial({ color: STATUS[s.status].color, roughness: 0.55, emissive: 0x000000 });
+      const m = new THREE.Mesh(boxGeo, mat);
+      // fill height hints at quantity: out = thin slab, low = half, ok = full
+      const fill = s.status === 'out' ? 0.12 : s.status === 'low' ? 0.55 : 1;
+      m.scale.y = fill;
+      m.position.set(c.x - rackLen / 2 + b * BAY_W + BAY_W / 2, 0.4 + l * SHELF_H + (1.25 * fill) / 2, rz);
+      m.castShadow = m.receiveShadow = true;
+      m.userData.shelf = s; s.mesh = m;
+      scene.add(m); pickables.push(m);
+    }
+  }
+});
+
+/* ---------- UI: legend filters + store buttons ---------- */
+const visible = { ok: true, low: true, out: true };
+const legend = document.getElementById('legend');
+Object.entries(STATUS).forEach(([k, v]) => {
+  const n = shelves.filter(s => s.status === k).length;
+  const el = document.createElement('div');
+  el.className = 'chip'; el.title = 'Show or hide';
+  el.innerHTML = `<span class="dot" style="background:${v.css}"></span>${v.label} <b>${n}</b>`;
+  el.onclick = () => {
+    visible[k] = !visible[k]; el.classList.toggle('off', !visible[k]);
+    shelves.forEach(s => { if (s.status === k) s.mesh.visible = visible[k]; });
+  };
+  legend.appendChild(el);
+});
+
+const storesEl = document.getElementById('stores');
+let flight = null;
+function flyTo(pos, target) { flight = { fromP: camera.position.clone(), fromT: controls.target.clone(), pos, target, t: 0 }; }
+const allBtn = document.createElement('button');
+allBtn.textContent = 'All stores'; allBtn.className = 'on';
+allBtn.onclick = () => { setOn(allBtn); flyTo(HOME.pos.clone(), HOME.target.clone()); };
+storesEl.appendChild(allBtn);
+STORES.forEach(st => {
+  const btn = document.createElement('button');
+  btn.textContent = st.name;
+  btn.onclick = () => { setOn(btn); flyTo(st.center.clone().add(new THREE.Vector3(14, 16, 22)), st.center.clone().setY(2.5)); };
+  storesEl.appendChild(btn);
+});
+function setOn(b) { storesEl.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
+
+/* ---------- Picking ---------- */
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+const tip = document.getElementById('tip');
+let hovered = null, selected = null, downAt = null;
+
+function hit(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  return ray.intersectObjects(pickables.filter(m => m.visible))[0]?.object || null;
+}
+function glow(m, on) { if (m) m.material.emissive.setHex(on ? 0x333333 : 0x000000); }
+
+renderer.domElement.addEventListener('pointermove', e => {
+  const m = hit(e);
+  if (m !== hovered) { if (hovered !== selected) glow(hovered, false); hovered = m; if (m) glow(m, true); }
+  renderer.domElement.style.cursor = m ? 'pointer' : 'grab';
+  if (m) {
+    const s = m.userData.shelf;
+    tip.textContent = `${s.name} · ${s.qty} ${s.unit}`;
+    tip.style.display = 'block'; tip.style.left = e.clientX + 14 + 'px'; tip.style.top = e.clientY + 12 + 'px';
+  } else tip.style.display = 'none';
+});
+renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return; // it was a drag
+  const m = hit(e);
+  if (m) select(m); else close();
+});
+
+const $ = id => document.getElementById(id);
+function select(m) {
+  if (selected && selected !== m) { glow(selected, false); selected.scale.x = selected.scale.z = 1; }
+  selected = m; glow(m, true); m.scale.x = m.scale.z = 1.08;
+  const s = m.userData.shelf, st = STATUS[s.status];
+  $('i-where').textContent = STORES[s.si].name;
+  $('i-name').textContent = s.name;
+  $('i-badge').textContent = st.label; $('i-badge').style.background = st.css;
+  $('i-bar').style.width = Math.min(100, (s.qty / (s.min * 2)) * 100) + '%';
+  $('i-bar').style.background = st.css;
+  $('i-sku').textContent = s.sku;
+  $('i-qty').textContent = `${s.qty} ${s.unit}`;
+  $('i-min').textContent = `${s.min} ${s.unit}`;
+  $('i-unit').textContent = s.unit;
+  $('i-last').textContent = s.last;
+  $('i-loc').textContent = s.loc;
+  $('info').classList.add('show');
+}
+function close() {
+  if (selected) { glow(selected, false); selected.scale.x = selected.scale.z = 1; selected = null; }
+  $('info').classList.remove('show');
+}
+$('close').onclick = close;
+addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+
+/* ---------- Loop ---------- */
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+renderer.setAnimationLoop(() => {
+  if (flight) {
+    flight.t = Math.min(1, flight.t + 0.03);
+    const k = 1 - Math.pow(1 - flight.t, 3);
+    camera.position.lerpVectors(flight.fromP, flight.pos, k);
+    controls.target.lerpVectors(flight.fromT, flight.target, k);
+    if (flight.t >= 1) flight = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
